@@ -1,5 +1,39 @@
 # NewLife.Agent Changelog
 
+## v10.19.2026.1201 (2026-12-01)
+
+### Web Dashboard Security
+- **Salted password hashing**: Dashboard passwords are now stored as PBKDF2-SHA256 salted hashes (600000 iterations, the OWASP-recommended work factor), and legacy plaintext or low-iteration hashes are upgraded on successful login; on first start a setup page is shown on the loopback address only, so the administrator sets the password and the default password cannot log in before setup.
+- **Authentication on by default**: Every request requires a token except the login page, static assets and the first-run setup endpoints, and downstream extension controllers are protected automatically; login throttling identifies real clients and changing the password revokes all existing tokens.
+- **Remote-access hardening**: The panel listens on loopback only by default, and plain-HTTP binding to a non-loopback address requires `AllowInsecureRemote=true`; all responses carry anti-clickjacking and content-sniffing headers, configuration writes use a two-phase whitelist, and the settings API never returns password fields.
+- **Configuration cleanup (breaking)**: Removed the `WebAuthLevel` setting; the panel now uses only `EnableWebPanel`/`WebPort`/`WebBind`/`WebUserName`/`WebPassword`/`AllowInsecureRemote`/`WebTrustForwardedFor`.
+- **Hot restart on rebind**: Changing the bind address or port restarts the embedded HTTP server in-process and returns the new address, rolling back to the previous listener on failure.
+
+### Framework & Extensibility
+- **net11.0 target**: Both packages add a `net11.0` target (including the `-windows` variant), with the CI test matrix and AOT asset checks updated accordingly.
+- **Static custom command registration**: New `CommandFactory.RegisterCustomFactory` entry point; NativeAOT and trimmed applications no longer depend on reflection over the service assembly, avoiding silently lost commands and duplicate registration errors.
+- **More localized strings**: 25 new runtime messages and 2 dashboard UI strings across 31 languages, covering startup duration, WebBind security policy, first-run setup and permission tightening.
+
+### Performance
+- **Faster startup**: `StartLoop` no longer waits for `StartWork`, so the running state is reported earlier; the command factory loads lazily on first access and the Web dashboard starts in the running state, removing reflection scans from startup.
+- **Allocation-free password derivation**: On .NET 6+ the panel uses framework `Rfc2898DeriveBytes.Pbkdf2`, making a 600000-iteration verification allocation-free while staying compatible with existing hashes.
+
+### Stability & Fixes
+- **[fix]** Windows service startup now reports checkpoints and wait hints periodically, preventing SCM from killing slow cold starts.
+- **[fix]** Stop requests arriving before the inspection loop are no longer dropped, and failures still reset state and release resources; health-check restarts get a 60-second cooldown, and the scheduled restart window supports crossing midnight.
+- **[fix]** Service start/stop, install, uninstall and restart commands now set exit codes from host results so scripts and CI can detect failures.
+- **[fix]** macOS LaunchAgent no longer keeps the process alive unconditionally, so `launchctl stop` is not immediately undone by launchd.
+- **[fix]** Platform scripts and the autorun registry handle quoting, composite command lines and argument splitting consistently; stale pid files are cleaned and validated to avoid killing unrelated processes, and eMMC/software RAID IOPS accounting is fixed.
+- **[fix]** `AfterStart` child process handles are released reliably when the service stops; SysVinit uninstall no longer depends on command output.
+- **[fix]** `NewLife.Setting`/`SocketSetting` members are preserved under NativeAOT, fixing language switching that failed to persist to `Core.config`.
+- **[fix]** Startup failure logs no longer print a meaningless Win32 error code; the default-password check now uses an atomic snapshot, avoiding a race that could re-expose the setup page.
+
+### Dependencies & Build
+- **Dependency upgrades**: NewLife.Core upgraded to 12.1.2026.1201, NewLife.XCode to 12.3.2026.1024, NewLife.Stardust to 3.10.2026.1024 and NewLife.Cube.Core to 6.16.2026.1030, all latest stable; test and build dependencies refreshed (Microsoft.NET.Test.Sdk 18.12.0, coverlet.collector 10.1.1, SourceLink 11.0.100).
+- **Release pipeline**: NuGet.org publishing migrated to Trusted Publishing (OIDC); GitHub Actions bumped to the latest major versions; musl AOT smoke tests run in an Alpine container, and CI pins the Ubuntu runner and adds failure diagnostics.
+
+---
+
 ## v10.18.2026.1024 (2026-10-24)
 
 ### Localization

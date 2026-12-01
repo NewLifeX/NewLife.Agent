@@ -8,7 +8,7 @@
     <Description>Cross-platform system service and daemon management framework with install, monitoring, and auto-restart support.</Description>
     <Company>新生命开发团队</Company>
     <Copyright>©2002-2026 NewLife</Copyright>
-    <VersionPrefix>10.18</VersionPrefix>
+    <VersionPrefix>10.19</VersionPrefix>
     <VersionSuffix>$([System.DateTime]::Now.ToString(`yyyy.MMdd`))</VersionSuffix>
     <Version>$(VersionPrefix).$(VersionSuffix)</Version>
     <FileVersion>$(Version)</FileVersion>
@@ -21,12 +21,11 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SignAssembly>True</SignAssembly>
     <AssemblyOriginatorKeyFile>..\Doc\newlife.snk</AssemblyOriginatorKeyFile>
-    <!-- CS8600 为 NewLife.Core 源生成器控制器分发产物（net6.0+ 目标）引入，非本仓库代码告警；2026-10-16 用 Core 12.0.2026.1016-beta0317 复测仍复现，待上游修复后随升级移除 -->
     <!-- NU1903：net40 目标经 NewLife.Core 传递 System.Net.Http 2.0.20710（GHSA-7jgj-8wvc-jh57），
          该包没有 net40 可用的修复版本；NuGet 审计按项目而非 TFM 报告，无法只压制 net40，
          因此统一压制。其余目标的依赖图已用 dotnet list package 漏洞扫描验证无问题；
          将来移除 net40 目标时应同步删除 NU1903。 -->
-    <NoWarn>1701;1702;NU5104;NETSDK1138;CS7035;NU1903;CS8600</NoWarn>
+    <NoWarn>1701;1702;NU5104;NETSDK1138;CS7035;NU1903</NoWarn>
     <AnalysisLevel>latest</AnalysisLevel>
     <WarningsAsErrors>CA2007</WarningsAsErrors>
   </PropertyGroup>
@@ -44,7 +43,7 @@
     <RepositoryUrl>https://github.com/NewLifeX/NewLife.Agent</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>新生命团队;X组件;NewLife;$(AssemblyName)</PackageTags>
-    <PackageReleaseNotes>新增 31 种语言本地化，内建命令/配置描述/Hosting 消息/Web 面板全面多语言化并支持 RTL；Web 面板新增 WebBind 绑定配置与语言切换；NativeAOT 全面适配并覆盖 12 个 RID 发布冒烟；新增多架构单元测试矩阵与 riscv64/s390x 指令集冒烟；修复 SysVinit 路径查询与 UseAgentService 无参调用问题；升级 NewLife.Core 至 12.0.2026.1024</PackageReleaseNotes>
+    <PackageReleaseNotes>Web 面板安全模型重做：口令改用 PBKDF2 加盐哈希、首次启动本机设置管理员口令、默认全量鉴权与登录限速、远程明文访问需显式放行；面板配置精简为 7 项，删除 WebAuthLevel 旧配置（破坏性变更）；新增 net11.0 目标框架；新增 CommandFactory.RegisterCustomFactory 静态注册命令，NativeAOT 下不再丢失命令；启动阶段不再等待 StartWork，命令工厂懒加载并将面板延后到运行态；修复 Windows 服务冷启动被 SCM 强杀、macOS 无条件保活、停止请求丢失与重启冷却失效等稳定性问题；NewLife.Core 升级至 12.1.2026.1201</PackageReleaseNotes>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
@@ -54,7 +53,7 @@
   </PropertyGroup>
 
   <ItemGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="1.1.1">
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.100">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
@@ -94,7 +93,7 @@
     <AdditionalFiles Include="$(MSBuildProjectDirectory)/Locales/*.yml" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)'!='net40' and '$(UseLocalNewLifeSource)' != 'true'">
-    <PackageReference Include="NewLife.Core" Version="12.0.2026.1121-beta0924" />
+    <PackageReference Include="NewLife.Core" Version="12.1.2026.1201" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)'=='net40'">
     <!-- net40 无 NewLife.Core 12，沿用最后的 net40 专用版本 -->
