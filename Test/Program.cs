@@ -20,6 +20,13 @@ public class Program
             return;
         }
 
+        // NativeAOT 冒烟：命令发现（静态登记内建命令齐全、反射发现的扩展处理器在 AOT 下为 0）
+        if (args != null && args.Any(e => e.EqualIgnoreCase("-commandscan")))
+        {
+            Environment.ExitCode = PanelSmoke.ScanCommands();
+            return;
+        }
+
         //var power = new PowerStatus();
         //for (var i = 0; i < 10; i++)
         //{

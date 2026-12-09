@@ -1,6 +1,7 @@
 ﻿using System.Reflection;
 using NewLife.Agent.CommandHandler;
 using NewLife.Agent.Models;
+using NewLife.Log;
 
 namespace NewLife.Agent.Command;
 
@@ -89,9 +90,18 @@ public class CommandFactory
         }
 
         // 使用反射发现并实例化扩展程序集中的自定义命令处理器；基础程序集的内建处理器已由静态工厂登记，不重复扫描
+        var found = 0;
         foreach (var handler in FindCustomCommandHandlers(assemblies, baseAssembly, service))
         {
+            found++;
             AddCommandHandler(commandHandlers, handler);
+        }
+
+        // AOT/裁剪下 GetTypes 只返回已保留元数据的类型，自定义处理器会静默消失；未静态注册时给出一次可定位的提示
+        if (found == 0 && customFactories.Length == 0 && IsAotOrTrimmed)
+        {
+            XTrace.WriteLine("No custom command handler was discovered by reflection under NativeAOT/trimming. " +
+                "Register handlers with CommandFactory.RegisterCustomFactory before creating the service instance.");
         }
 
         _commandHandlerList = commandHandlers.OrderBy(n => n.Cmd).ToList();
@@ -127,6 +137,20 @@ public class CommandFactory
         }
 
         return list;
+    }
+
+    /// <summary>当前是否运行在 NativeAOT/裁剪环境</summary>
+    /// <remarks>反射枚举类型在该环境下只返回已保留元数据的类型，用于决定是否提示改用静态注册；旧目标无 RuntimeFeature 时恒为 false</remarks>
+    private static Boolean IsAotOrTrimmed
+    {
+        get
+        {
+#if NET5_0_OR_GREATER
+            return !System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported;
+#else
+            return false;
+#endif
+        }
     }
 
     /// <summary>获取程序集内可加载类型；个别类型加载失败时跳过，不影响其余类型</summary>

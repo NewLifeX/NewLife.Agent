@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using NewLife;
 using NewLife.Agent;
+using NewLife.Agent.Command;
 using NewLife.Agent.WebPanel;
 using NewLife.Serialization;
 
@@ -40,6 +42,10 @@ internal static class PanelSmoke
         {
             Check(panel.Port);
 
+            Console.WriteLine($"AOT_PANEL_INVARIANT={(IsInvariantGlobalization() ? "1" : "0")}");
+            var reflect = AotRoots.DumpReflection();
+            if (reflect != null) Console.WriteLine(reflect);
+
             Console.WriteLine("AOT_PANEL_PROBE=OK");
             return 0;
         }
@@ -57,7 +63,6 @@ internal static class PanelSmoke
     private static void Check(Int32 port)
     {
         using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/"), Timeout = TimeSpan.FromSeconds(30) };
-
         // 首页：内嵌资源 + i18n 词典替换 + 服务端注入面板语言状态
         var html = http.GetStringAsync("").Result;
         if (!html.Contains("window.__panelLanguage")) throw new Exception("首页缺少面板语言注入");
@@ -98,10 +103,93 @@ internal static class PanelSmoke
             Console.WriteLine("[PanelSmoke] 不变全球化：跳过首页按目标语言渲染的断言");
     }
 
+    /// <summary>命令发现冒烟</summary>
+    /// <remarks>
+    /// 验证 AOT 下反射入口的真实行为：内建命令（静态登记）必须齐全。
+    /// 占位处理器 <see cref="MarkerHandlerProbe"/> 不设 Cmd：JIT 下反射能发现它，工厂在登记时因 Cmd 为空抛异常；
+    /// AOT 裁剪后 GetTypes 不返回它，工厂正常构建——因此“构建不抛异常 + AOT 标记”即证明反射入口在 AOT 下失效（需要静态注册）。
+    /// 输出 <c>AOT_COMMAND_SCAN=...</c> 供 CI 断言。
+    /// </remarks>
+    /// <returns>0 表示通过</returns>
+    public static Int32 ScanCommands()
+    {
+        var svc = new CommandScanService();
+        var isAot = IsAotOrTrimmed();
+
+        CommandFactory factory;
+        try
+        {
+            factory = new CommandFactory(svc);
+        }
+        catch (Exception ex)
+        {
+            // JIT 下反射发现占位处理器（缺 Cmd）会抛异常，这是预期行为；
+            // 真实 AOT 下也可能因 ScanProbeExtension 被保留而发现它，同样按“反射可见”处理
+            if (!isAot || ex is InvalidOperationException)
+            {
+                Console.WriteLine($"AOT_COMMAND_SCAN=jit-reflection:{ex.GetType().Name}");
+                Console.WriteLine("AOT_COMMAND_SCAN=OK");
+                return 0;
+            }
+
+            return Fail($"AOT 下命令工厂构建抛异常：{ex.GetType().Name}: {ex.Message}");
+        }
+
+        var handlers = factory.GetAllCommand();
+        var reflected = handlers.Count(e => e is MarkerHandlerProbe);
+
+        Console.WriteLine($"AOT_COMMAND_SCAN=builtin:{handlers.Count - reflected},aot:{(isAot ? "1" : "0")},reflection:{reflected}");
+
+        if (handlers.Count == 0) return Fail("命令工厂为空，静态登记的内建命令可能被裁剪");
+        if (isAot && reflected > 0) return Fail("NativeAOT 下反射仍能发现占位处理器，裁剪未生效或判据失效");
+        if (!isAot) return Fail("JIT 下反射未发现占位处理器，反射入口异常");
+
+        Console.WriteLine("AOT_COMMAND_SCAN=OK");
+        return 0;
+    }
+
+    private static Int32 Fail(String message)
+    {
+        Console.WriteLine($"AOT_COMMAND_SCAN=FAIL({message})");
+        return 1;
+    }
+
+    /// <summary>当前是否运行在 NativeAOT/裁剪环境</summary>
+    /// <remarks>与库内 CommandFactory 取值口径一致，保证冒烟断言与服务实际行为对齐</remarks>
+    /// <returns>AOT 环境返回 true</returns>
+    private static Boolean IsAotOrTrimmed()
+    {
+#if NET5_0_OR_GREATER
+        return !System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported;
+#else
+        return false;
+#endif
+    }
+
+    /// <summary>命令发现冒烟的占位处理器</summary>
+    /// <remarks>故意不静态登记：用于验证 AOT 裁剪后反射发现数归零；JIT 下应被发现 1 次</remarks>
+    private sealed class MarkerHandlerProbe(ServiceBase service) : BaseCommandHandler(service)
+    {
+        /// <summary>不执行</summary>
+        /// <param name="args">参数</param>
+        public override void Process(String[] args) { }
+    }
+
+    /// <summary>命令发现冒烟的服务宿主</summary>
+    private sealed class CommandScanService : ServiceBase
+    {
+    }
+
     /// <summary>当前是否处于全球化不变模式</summary>
-    /// <remarks>InvariantGlobalization 下 CultureInfo 取具体语言会抛异常，据此判断；不用 AppContext 开关，net45 目标没有该 API</remarks>
+    /// <remarks>
+    /// net5+ 先读 AppContext 开关（启用 InvariantGlobalization 时 SDK 会置位 System.Globalization.Invariant），
+    /// 开关不存在才回退到取具体语言探测；旧目标（net45/net461/netcoreapp3.1）没有该开关，直接走探测。
+    /// </remarks>
     private static Boolean IsInvariantGlobalization()
     {
+#if NET5_0_OR_GREATER
+        if (AppContext.TryGetSwitch("System.Globalization.Invariant", out var invariant)) return invariant;
+#endif
         try
         {
             return CultureInfo.GetCultureInfo("de").Name.IsNullOrEmpty();

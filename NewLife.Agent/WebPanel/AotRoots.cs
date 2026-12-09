@@ -17,7 +17,7 @@ namespace NewLife.Agent.WebPanel;
 /// AOT 下缺此根会丢失全部成员：保存 Core.config/Socket.config 写不出任何节点，语言切换既不持久化，
 /// 遇到已有空配置节还会抛 XmlWriter 异常。
 /// </remarks>
-internal static class AotRoots
+public static class AotRoots
 {
 #if NET5_0_OR_GREATER
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicFields, typeof(NewLife.Setting))]
@@ -47,5 +47,26 @@ internal static class AotRoots
 #endif
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void Ensure() { }
+
+    /// <summary>反射探测被保留的元数据数量，供 AOT 冒烟断言语义</summary>
+    /// <remarks>
+    /// JIT 下反射一定成功，只有裁剪后的真实运行才能暴露漏登记；
+    /// 返回摘要行，任意一项为 0 说明对应 DynamicDependency 或 JsonSerializable 登记失效。
+    /// </remarks>
+    /// <returns>摘要行；未启用裁剪的旧目标返回 null</returns>
+    public static String DumpReflection()
+    {
+#if NET5_0_OR_GREATER
+        var setting = typeof(NewLife.Setting).GetProperties().Length;
+        var socket = typeof(NewLife.Net.SocketSetting).GetProperties().Length;
+        var apiResult = typeof(ApiResult).GetProperties().Length;
+        var status = typeof(StatusData).GetProperties().Length;
+        var generic = typeof(ApiResult<>).GetProperties().Length;
+
+        return $"AOT_REFLECT_ROOTS=setting:{setting},socket:{socket},apiresult:{apiResult},status:{status},generic:{generic}";
+#else
+        return null;
+#endif
+    }
 }
 #endif

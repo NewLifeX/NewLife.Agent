@@ -172,7 +172,7 @@ jobs:
           ldd "$exe" || true
           exit 1
         fi
-        if ! echo "$out" | grep -q "NewLife.Agent"; then
+        if (!echo "$out" | grep -q "NewLife.Agent"; then
           echo "NativeAOT 冒烟未输出预期内容"
           # 产物有问题时补打依赖信息便于定位（缺库、链接到 glibc 等）
           file "$exe" || true
@@ -186,6 +186,28 @@ jobs:
           echo "NativeAOT Web 面板冒烟失败（exit=$rc）"
           file "$exe" || true
           ldd "$exe" || true
+          exit 1
+        fi
+        # 反射根必须真实可枚举：任意一项探测失败（空串）都说明 DynamicDependency / JsonSerializable 登记在裁剪下失效
+        roots=$(echo "$panel" | grep -o "AOT_REFLECT_ROOTS=.*" | head -1)
+        echo "$roots"
+        for part in setting socket apiresult status generic; do
+          if ! echo "$roots" | grep -Eq "${part}:[1-9][0-9]*"; then
+            echo "AOT 反射根 $part 为空（$roots）"
+            exit 1
+          fi
+        done
+        # 命令发现冒烟：内建命令静态登记齐全；AOT 下反射发现数必须为 0（反射入口已失效，需静态注册）
+        scan=$(probe -commandscan 2>&1) && rc=0 || rc=$?
+        echo "$scan"
+        mode=$(echo "$scan" | grep -o "aot:[01]" | head -1)
+        if [ "$rc" != "0" ] || ! echo "$scan" | grep -q "AOT_COMMAND_SCAN=OK"; then
+          echo "NativeAOT 命令发现冒烟失败（exit=$rc）"
+          exit 1
+        fi
+        # 本矩阵为真实 NativeAOT 产物，必须报告 aot:1
+        if [ "$mode" != "aot:1" ]; then
+          echo "命令发现冒烟未运行在 NativeAOT 环境（$mode）"
           exit 1
         fi
 
