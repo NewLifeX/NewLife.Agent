@@ -225,6 +225,16 @@
 3. 实现 `Process(String[] args)`
 4. 程序启动后将被命令工厂自动发现
 
+> **NativeAOT / 裁剪发布时不能依赖第 4 步的反射发现。** 裁剪后 `Assembly.GetTypes` 只返回已保留元数据的类型，自定义处理器会**静默消失**（启动日志会提示 "No custom command handler was discovered by reflection under NativeAOT/trimming"）。AOT 场景必须在创建服务实例之前静态登记：
+>
+> ```csharp
+> CommandFactory.RegisterCustomFactory(s => new MyHandler(s));
+> var svc = new MyService();
+> svc.Main(args);
+> ```
+>
+> 已静态登记时工厂不再扫描服务程序集，避免同一命令重复登记。`Test` 项目的 `-commandscan` 冒烟在 AOT 下断言"内建命令齐全 + 反射发现数为 0"，可作为回归判据。
+
 ---
 ## 服务生命周期与健康监控
 
